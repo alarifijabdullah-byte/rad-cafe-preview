@@ -209,6 +209,42 @@
   }
   reduce.addEventListener?.('change', () => location.reload());
 
+  /* ---------- تمرير ناعم لعجلة الفأرة ----------
+     العجلة تقفز 100px لكل نقرة، فنحوّلها إلى انزلاق متصل. اللمس والكيبورد وشريط التمرير تبقى أصلية. */
+  let wheelAt = -1e9;
+  (() => {
+    const root = document.scrollingElement || document.documentElement;
+    let target = 0, cur = 0, active = false, last = 0;
+    const maxY = () => root.scrollHeight - innerHeight;
+    const ownScroll = (el) => {
+      for (; el && el !== document.body && el !== root; el = el.parentElement) {
+        if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) return true;
+      }
+      return false;
+    };
+    function tick(now) {
+      if (!active) return;
+      // تمرير من مصدر آخر (شريط التمرير، الكيبورد، رابط): نتوقف ونتركه
+      if (Math.abs(window.scrollY - cur) > 4) { active = false; return; }
+      const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+      last = now;
+      cur += (target - cur) * (1 - Math.exp(-dt / 0.1));
+      if (Math.abs(target - cur) < 0.4) { cur = target; active = false; }
+      window.scrollTo(0, cur);
+      if (active) requestAnimationFrame(tick);
+    }
+    window.addEventListener('wheel', (e) => {
+      if (e.ctrlKey || e.defaultPrevented || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      if (ownScroll(e.target)) return;
+      const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? innerHeight : 1;
+      e.preventDefault();
+      wheelAt = performance.now();
+      if (!active) { cur = target = window.scrollY; last = 0; }
+      target = clamp(target + e.deltaY * k, 0, maxY());
+      if (!active) { active = true; requestAnimationFrame(tick); }
+    }, { passive: false });
+  })();
+
   /* ---------- المسرح ---------- */
   const story = $('#story');
   const stage = $('#stage');
@@ -593,7 +629,9 @@
     const p = currentP();
     if (PS < 0) PS = p;
     else {
-      PS += (p - PS) * (1 - Math.exp(-dt / 0.2)); // تأخير ناعم يشبه scrub 0.55
+      // العجلة منعّمة مسبقًا فيكفي تأخير خفيف، واللمس يحتاج أكثر قليلًا
+      const tau = now - wheelAt < 800 ? 0.07 : 0.14;
+      PS += (p - PS) * (1 - Math.exp(-dt / tau));
       if (Math.abs(p - PS) < 1e-4) PS = p;
     }
     render(PS, t);
